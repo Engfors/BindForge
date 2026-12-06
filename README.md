@@ -18,7 +18,7 @@ Retail World of Warcraft companion addon for the [Bind Forge](https://github.com
 | `/bindforge` | Open or close the window |
 | `/bindforge apply` | Apply binds for your current spec |
 | `/bindforge undo` | Put back what BindForge replaced |
-| `/bindforge export` | Show the spell snapshot string |
+| `/bindforge spells` | Show the spell snapshot string (`/bindforge export` works too) |
 | `/bindforge auto on\|off` | Apply on spec change |
 | `/bindforge status` | What is imported and applied |
 | `/bindforge resetcasts` | Clear cast counts for your current spec |

@@ -30,7 +30,7 @@ local HELP = {
 	"/bindforge - open the window",
 	"/bindforge apply - apply the imported binds for your current spec",
 	"/bindforge undo - put back the binds BindForge replaced",
-	"/bindforge export - spell snapshot string for the web app",
+	"/bindforge spells - spell snapshot string for the web app (also: export)",
 	"/bindforge auto on|off - apply automatically when you change spec",
 	"/bindforge status - what is imported and applied",
 	"/bindforge resetcasts - clear cast counts for your current spec",
@@ -44,7 +44,7 @@ local function Slash(msg)
 		ns.ApplyCurrentSpec(true)
 	elseif cmd == "undo" then
 		ns.Undo(true)
-	elseif cmd == "export" then
+	elseif cmd == "export" or cmd == "spells" then
 		ns.ShowWindow()
 		ns.ShowSpellExport()
 	elseif cmd == "auto" then
