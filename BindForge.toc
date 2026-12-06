@@ -1,0 +1,18 @@
+## Interface: 120107
+## Title: BindForge
+## Notes: Companion to the Bind Forge web planner. Imports your keybind profile and applies it per spec, and exports a spell snapshot back to the planner.
+## Author: engfors
+## Version: @project-version@
+## SavedVariables: BindForgeDB
+## SavedVariablesPerCharacter: BindForgeCharDB
+## IconTexture: Interface\Icons\INV_Misc_Key_14
+## AddonCompartmentFunc: BindForge_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: BindForge_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: BindForge_OnCompartmentLeave
+
+Core.lua
+Specs.lua
+Codec.lua
+Bindings.lua
+Spells.lua
+UI.lua
