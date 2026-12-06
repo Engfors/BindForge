@@ -1,5 +1,6 @@
 -- Smoke test: loads the addon with a stubbed WoW API and runs import,
--- preview, apply, spec switch, undo and spell export.
+-- preview, placing actions, auto-update, undo, legacy binding cleanup and
+-- spell export.
 -- Run from the repo root: lua5.1 spec/smoke.lua
 local failures = 0
 local function check(cond, msg)
@@ -10,8 +11,15 @@ local function check(cond, msg)
 end
 
 -- Stub API --------------------------------------------------------------
-local bindings = { ["1"] = "ACTIONBUTTON1", ["SHIFT-1"] = "" }
+local bindings = {
+	["1"] = "MULTIACTIONBAR1BUTTON9", ["SHIFT-1"] = "MULTIACTIONBAR1BUTTON5", ["2"] = "MULTIACTIONBAR1BUTTON10",
+	["3"] = "MULTIACTIONBAR4BUTTON9", ["4"] = "ACTIONBUTTON4", ["5"] = "", ["6"] = "CLICK MyBarButton:LeftButton",
+	["7"] = "TOGGLEAUTORUN", ["8"] = "MULTIACTIONBAR2BUTTON1",
+}
 local saved
+local slots = { [69] = { "spell", 1 }, [4] = { "macro", 9 } } -- action bar contents, per test spec
+local cursor
+_G.MyBarButton = { action = 150 }
 local blobs = {} -- C_EncodingUtil stand-in: strings are handles to tables
 local specIndex = 3
 local spells = { ["Judgment"] = 20271, ["Crusader Strike"] = 35395, ["Word of Glory"] = 85673 }
@@ -37,8 +45,11 @@ _G.C_EncodingUtil = {
 	end,
 }
 _G.C_Spell = {
-	GetSpellInfo = function(name) local id = spells[name]; return id and { spellID = id } end,
-	GetSpellName = function(id) return "Spell" .. id end,
+	GetSpellInfo = function(name) local id = spells[name]; return id and { spellID = id, name = name } end,
+	GetSpellName = function(id)
+		for name, sid in pairs(spells) do if sid == id then return name end end
+		return "Spell" .. id
+	end,
 	IsSpellPassive = function() return false end,
 }
 _G.C_SpellBook = {
@@ -58,11 +69,21 @@ _G.IsPlayerSpell = function(id) return id ~= 85673 end
 _G.GetMacroIndexByName = function(name) return name == "Mount" and 1 or 0 end
 _G.GetBindingAction = function(key) return bindings[key] or "" end
 _G.SetBinding = function(key, action) bindings[key] = action or ""; return true end
-_G.SetBindingSpell = function(key, v) bindings[key] = "SPELL " .. v; return true end
-_G.SetBindingMacro = function(key, v) bindings[key] = "MACRO " .. v; return true end
-_G.SetBindingItem = function(key, v) bindings[key] = "ITEM " .. v; return true end
-_G.SetBindingClick = function(key, b, m) bindings[key] = "CLICK " .. b .. ":" .. m; return true end
 _G.SaveBindings = function(set) saved = set end
+_G.GetCurrentBindingSet = function() return 2 end
+_G.GetActionInfo = function(slot) local a = slots[slot]; if a then return a[1], a[2] end end
+_G.C_Spell.PickupSpell = function(id) cursor = { "spell", id } end
+_G.C_Item = {
+	PickupItem = function(id) cursor = { "item", id } end,
+	GetItemInfoInstant = function(name) return name == "Hearthstone" and 6948 or nil end,
+	GetItemNameByID = function() return "Hearthstone" end,
+}
+_G.PickupMacro = function(i) cursor = { "macro", i } end
+_G.PickupAction = function(slot) cursor = slots[slot]; slots[slot] = nil end
+_G.PlaceAction = function(slot) local old = slots[slot]; slots[slot] = cursor; cursor = old end
+_G.ClearCursor = function() cursor = nil end
+_G.GetCursorInfo = function() return cursor and cursor[1] end
+_G.GetMacroInfo = function(i) return "Macro" .. i end
 _G.InCombatLockdown = function() return false end
 _G.GetSpecialization = function() return specIndex end
 _G.GetSpecializationInfo = function(i) return ({ [1] = 65, [3] = 70 })[i], ({ [1] = "Holy", [3] = "Retribution" })[i] end
@@ -92,7 +113,7 @@ _G.print = function(s) printed[#printed + 1] = s end
 
 -- Load ------------------------------------------------------------------
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Specs.lua", "Codec.lua", "Bindings.lua", "Spells.lua", "UI.lua" }) do
+for _, file in ipairs({ "Core.lua", "Specs.lua", "Codec.lua", "ActionBars.lua", "Spells.lua", "UI.lua" }) do
 	assert(loadfile(file))("BindForge", ns)
 end
 BindForgeDB, BindForgeCharDB = nil, nil
@@ -104,7 +125,7 @@ do
 end
 -- InitDB is local to Core; reproduce its defaults through the slash-free path.
 BindForgeDB.autoApply = true
-BindForgeCharDB.backup, BindForgeCharDB.applied, BindForgeCharDB.casts = {}, {}, {}
+BindForgeCharDB.slots, BindForgeCharDB.appliedProfile, BindForgeCharDB.casts = {}, {}, {}
 ns.db, ns.char = BindForgeDB, BindForgeCharDB
 ns.UpdateSpec()
 
@@ -117,11 +138,16 @@ local payload = {
 			{ key = "SHIFT-1", type = "spell", value = "Crusader Strike" },
 			{ key = "2", type = "spell", value = "Not A Spell" },
 			{ key = "3", type = "macro", value = "Mount" },
-			{ key = "4", type = "click", value = "GPTotemsCall" },
+			{ key = "4", type = "item", value = "Hearthstone" },
+			{ key = "5", type = "spell", value = "Judgment" },
+			{ key = "6", type = "spell", value = "Crusader Strike" },
+			{ key = "7", type = "spell", value = "Judgment" },
+			{ key = "8", type = "click", value = "GPTotemsCall" },
 			{ key = "", type = "spell", value = "x" },
 		} },
 		["paladin-holy"] = { className = "Paladin", specName = "Holy", binds = {
 			{ key = "1", type = "spell", value = "Word of Glory" },
+			{ key = "3", type = "spell", value = "Judgment" },
 		} },
 		["nobody-x"] = { className = "Nobody", specName = "X", binds = {} },
 	},
@@ -145,47 +171,76 @@ check(ns.ProfileSpec(70) and ns.ProfileSpec(70).specName == "Retribution", "ret 
 check(ns.ProfileSpec(65) ~= nil, "holy resolves to 65")
 
 local plan = ns.Plan(ns.ProfileSpec(70))
-check(plan[1].status == "replace" and plan[1].current == "ACTIONBUTTON1", "plan replace")
-check(plan[2].status == "new", "plan new")
+check(plan[1].slot == 69 and plan[1].status == "replace", "1 -> bar 2 #9 (slot 69), replaces")
+check(plan[2].slot == 65 and plan[2].status == "new", "SHIFT-1 -> slot 65, empty")
 check(plan[3].problem == "error", "unknown spell is an error")
-check(plan[5].command == "CLICK GPTotemsCall:LeftButton", "click gets LeftButton")
+check(plan[4].slot == 45 and plan[4].want.type == "macro", "3 -> bar 5 #9 (slot 45), macro")
+check(plan[5].slot == 4 and plan[5].want.id == 6948 and plan[5].status == "replace", "4 -> main bar slot 4, item")
+check(plan[6].problem == "error" and plan[6].message:find("not bound"), "unbound key is skipped")
+check(plan[7].slot == 150, "CLICK binding uses the button's action slot")
+check(plan[8].problem == "error" and plan[8].message:find("TOGGLEAUTORUN"), "non-button binding is skipped")
+check(plan[9].problem == "error", "click action can't go on a bar")
 
+local before = {}
+for k, v in pairs(bindings) do before[k] = v end
 ns.ApplyCurrentSpec(true)
-check(bindings["1"] == "SPELL Judgment", "applied 1")
-check(bindings["3"] == "MACRO Mount", "applied macro")
-check(bindings["2"] == nil, "skipped unknown spell")
-check(saved == 2, "saved as character bindings")
-check(ns.char.backup["1"] == "ACTIONBUTTON1", "backup kept")
+check(slots[69][1] == "spell" and slots[69][2] == 20271, "Judgment placed in slot 69")
+check(slots[65][2] == 35395, "Crusader Strike placed in slot 65")
+check(slots[45][1] == "macro", "macro placed")
+check(slots[4][1] == "item" and slots[4][2] == 6948, "item placed")
+check(slots[150][2] == 35395, "placed via CLICK button")
+check(cursor == nil, "cursor left empty")
+local same = true
+for k, v in pairs(before) do if bindings[k] ~= v then same = false end end
+check(same and saved == nil, "keybindings untouched")
+check(ns.char.slots[70][69].id == 1 and ns.char.slots[70][65].type == "", "backup of old slots")
 
--- Switch to Holy: 1 is rebound, ret-only keys go back to how they were.
+-- Re-plan: everything placed is now "same".
+check(ns.Plan(ns.ProfileSpec(70))[1].status == "same", "same after apply")
+
+-- Holy was never applied by hand, so a spec switch doesn't touch it.
 specIndex = 1
 ns.UpdateSpec()
-ns.AutoApply("spec")
-check(bindings["1"] == "SPELL Word of Glory", "holy applied")
-check(bindings["SHIFT-1"] == "", "ret-only key restored")
-check(ns.char.backup["1"] == "ACTIONBUTTON1", "original backup survives spec switch")
+slots = {}
+ns.AutoApply()
+check(next(slots) == nil, "unapplied spec is left alone")
+ns.ApplyCurrentSpec(true)
+check(slots[69][2] == 85673, "holy applied by hand")
 
--- Login with nothing changed doesn't re-apply.
-bindings["1"] = "SPELL Hand-set"
-ns.AutoApply("login")
-check(bindings["1"] == "SPELL Hand-set", "login with same profile is a no-op")
+-- A newer import updates applied specs on the next spec change or login.
+payload.createdAt = "2026-12-07T10:00:00Z"
+payload.specs["paladin-holy"].binds[1].value = "Judgment"
+ns.db.profile = assert(ns.DecodeProfile(assert(ns.Encode(ns.WOW_PREFIX, payload))))
+ns.AutoApply()
+check(slots[69][2] == 20271, "newer import re-applied")
+slots[69] = { "spell", 1 }
+ns.AutoApply()
+check(slots[69][2] == 1, "same import isn't re-applied")
 
--- Undo leaves hand-made changes alone and restores the rest.
+-- Undo restores this spec's slots, including emptying ones that were empty.
 ns.Undo(true)
-check(bindings["1"] == "SPELL Hand-set", "undo keeps a hand-made bind")
-check(next(ns.char.applied) == nil, "undo clears state")
+check(slots[69] == nil and slots[45] == nil, "undo empties slots that were empty")
+check(ns.char.slots[65] == nil and not ns.CanUndo(), "undo clears this spec's state")
 
 -- Combat queues.
 _G.InCombatLockdown = function() return true end
-specIndex = 3
-ns.UpdateSpec()
 ns.ApplyCurrentSpec(true)
-check(bindings["SHIFT-1"] == "", "nothing applied in combat")
+check(slots[69] == nil, "nothing placed in combat")
 _G.InCombatLockdown = function() return false end
 ns.RunPending()
-check(bindings["SHIFT-1"] == "SPELL Crusader Strike", "applied after combat")
+check(slots[69][2] == 20271, "placed after combat")
+
+-- Keys rebound by the first version are put back once.
+bindings["F"] = "SPELL Judgment"
+ns.char.applied = { F = "SPELL Judgment", G = "SPELL Gone" }
+ns.char.backup = { F = "MULTIACTIONBAR4BUTTON12", G = "" }
+ns.UndoLegacyBindings()
+check(bindings["F"] == "MULTIACTIONBAR4BUTTON12", "legacy rebind restored")
+check(ns.char.applied == nil, "legacy state cleared")
 
 -- Spell export.
+specIndex = 3
+ns.UpdateSpec()
 local spellStr = assert(ns.ExportSpells())
 check(spellStr:sub(1, 5) == "BFS1:", "spell prefix")
 local snap = blobs[#blobs]

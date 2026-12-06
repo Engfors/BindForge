@@ -11,7 +11,8 @@ function ns.Print(fmt, ...)
 end
 
 -- Account-wide: the imported profile and options.
--- Per character: what BindForge changed, so it can be undone, and cast counts.
+-- Per character: action bar slots BindForge changed (so they can be undone)
+-- and cast counts.
 local function InitDB()
 	BindForgeDB = BindForgeDB or {}
 	local db = BindForgeDB
@@ -20,18 +21,18 @@ local function InitDB()
 
 	BindForgeCharDB = BindForgeCharDB or {}
 	local char = BindForgeCharDB
-	char.backup = char.backup or {}   -- [key] = binding before BindForge ("" = none)
-	char.applied = char.applied or {} -- [key] = binding BindForge set
-	char.casts = char.casts or {}     -- [specID] = { since = iso, counts = { [spellID] = n } }
+	char.slots = char.slots or {}                   -- [specID][slot] = action before BindForge
+	if type(char.appliedProfile) ~= "table" then char.appliedProfile = {} end -- [specID] = createdAt of the import last applied
+	char.casts = char.casts or {}                   -- [specID] = { since = iso, counts = { [spellID] = n } }
 	ns.char = char
 end
 
 local HELP = {
 	"/bindforge - open the window",
-	"/bindforge apply - apply the imported binds for your current spec",
-	"/bindforge undo - put back the binds BindForge replaced",
+	"/bindforge apply - put your current spec's spells on the buttons their keys press",
+	"/bindforge undo - put back the action buttons BindForge changed in this spec",
 	"/bindforge spells - spell snapshot string for the web app (also: export)",
-	"/bindforge auto on|off - apply automatically when you change spec",
+	"/bindforge auto on|off - keep applied specs up to date with a new import",
 	"/bindforge status - what is imported and applied",
 	"/bindforge resetcasts - clear cast counts for your current spec",
 }
@@ -52,7 +53,7 @@ local function Slash(msg)
 			ns.db.autoApply = arg == "on"
 			ns.RefreshWindow()
 		end
-		ns.Print("Apply on spec change is %s.", ns.db.autoApply and "on" or "off")
+		ns.Print("Keeping applied specs up to date is %s.", ns.db.autoApply and "on" or "off")
 	elseif cmd == "status" then
 		ns.PrintStatus()
 	elseif cmd == "resetcasts" then
@@ -73,7 +74,7 @@ end
 function BindForge_OnCompartmentEnter(_, button)
 	GameTooltip:SetOwner(button, "ANCHOR_LEFT")
 	GameTooltip:SetText("BindForge")
-	GameTooltip:AddLine("Import keybinds from Bind Forge and export your spells.", 1, 1, 1, true)
+	GameTooltip:AddLine("Fill your action bars from Bind Forge and export your spells.", 1, 1, 1, true)
 	GameTooltip:Show()
 end
 
@@ -92,13 +93,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
 	elseif event == "PLAYER_LOGIN" then
 		ns.UpdateSpec()
 		ns.StartCastTracking()
+		ns.UndoLegacyBindings()
 		-- Spell and macro data are ready a moment after login.
-		C_Timer.After(2, function() ns.AutoApply("login") end)
+		C_Timer.After(2, function() ns.AutoApply() end)
 	elseif event == "PLAYER_SPECIALIZATION_CHANGED" then
 		ns.UpdateSpec()
 		-- The new spec's spells arrive just after this event.
 		C_Timer.After(1, function()
-			ns.AutoApply("spec")
+			ns.AutoApply()
 			ns.RefreshWindow()
 		end)
 	elseif event == "PLAYER_REGEN_ENABLED" then
