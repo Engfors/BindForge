@@ -1,0 +1,18 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  luacheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install luacheck and Lua
+        run: sudo apt-get update && sudo apt-get install -y lua-check lua5.1
+      - name: Run luacheck
+        run: luacheck .
+      - name: Run smoke test
+        run: lua5.1 spec/smoke.lua
