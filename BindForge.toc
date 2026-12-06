@@ -1,6 +1,6 @@
 ## Interface: 120107
 ## Title: BindForge
-## Notes: Companion to the Bind Forge web planner. Imports your keybind profile and applies it per spec, and exports a spell snapshot back to the planner.
+## Notes: Companion to the Bind Forge web planner. Puts the spells from your Bind Forge profile on the action buttons their keys press, and exports a spell snapshot back to the planner.
 ## Author: engfors
 ## Version: @project-version@
 ## SavedVariables: BindForgeDB
@@ -13,6 +13,6 @@
 Core.lua
 Specs.lua
 Codec.lua
-Bindings.lua
+ActionBars.lua
 Spells.lua
 UI.lua

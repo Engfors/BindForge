@@ -1,13 +1,13 @@
--- UI: one window to paste an import string, preview what it will do per
--- spec, apply or undo, and copy a spell snapshot for the web app.
+-- UI: one window to paste an import string, preview which action button
+-- each spell goes on, apply or undo, and copy a spell snapshot for the web app.
 local _, ns = ...
 
 local frame, editBox, preview, autoCheck, modeLabel
 local previewSpecIndex -- index into profile.specs; nil = current spec
 
 local STATUS_TEXT = {
-	same = "|cff808080already bound|r",
-	new = "|cff40ff40new|r",
+	same = "|cff808080already there|r",
+	new = "|cff40ff40empty slot|r",
 	replace = "|cffffd100replaces %s|r",
 }
 
@@ -30,7 +30,7 @@ local function PreviewText()
 
 	local lines = {}
 	local currentID = ns.CurrentSpecID()
-	local header = ("|cffffffff%s %s|r (%d binds)"):format(spec.specName or "?", spec.className or "", #spec.binds)
+	local header = ("|cffffffff%s %s|r (%d actions)"):format(spec.specName or "?", spec.className or "", #spec.binds)
 	if not spec.specID then
 		header = header .. "  |cffff4040unknown spec name, can't apply|r"
 	elseif spec.specID == currentID then
@@ -43,14 +43,18 @@ local function PreviewText()
 	lines[#lines + 1] = " "
 
 	for _, row in ipairs(ns.Plan(spec)) do
-		local status = STATUS_TEXT[row.status]
-		if row.status == "replace" then status = status:format(row.current) end
+		local status
 		if row.problem == "error" then
 			status = "|cffff4040skipped: " .. row.message .. "|r"
-		elseif row.problem == "warning" then
-			status = status .. "  |cffff8040(" .. row.message .. ")|r"
+		else
+			status = STATUS_TEXT[row.status]
+			if row.status == "replace" then status = status:format(ns.DescribeAction(row.current)) end
+			if row.problem == "warning" then
+				status = status .. "  |cffff8040(" .. row.message .. ")|r"
+			end
 		end
-		lines[#lines + 1] = ("|cff4fc3f7%s|r  %s  %s"):format(row.bind.key, row.command, status)
+		lines[#lines + 1] = ("|cff4fc3f7%s|r  %s%s  %s"):format(row.bind.key,
+			row.label and ("|cffaaaaaa" .. row.label .. "|r  ") or "", row.bind.value, status)
 	end
 	return table.concat(lines, "\n")
 end
@@ -65,7 +69,7 @@ function ns.RefreshWindow()
 	frame.nextSpec:SetEnabled(profile ~= nil and #profile.specs > 1)
 	local spec = PreviewSpec()
 	frame.apply:SetEnabled(spec ~= nil and spec.specID ~= nil and spec.specID == ns.CurrentSpecID())
-	frame.undo:SetEnabled(next(ns.char.applied) ~= nil)
+	frame.undo:SetEnabled(ns.CanUndo())
 end
 
 local function SetMode(text)
@@ -202,12 +206,12 @@ local function Create()
 
 	autoCheck = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
 	autoCheck:SetPoint("BOTTOMLEFT", 12, 10)
-	autoCheck.text:SetText("Apply automatically when I change spec")
+	autoCheck.text:SetText("Keep applied specs up to date when I import a new string")
 	autoCheck:SetScript("OnClick", function(self) ns.db.autoApply = self:GetChecked() end)
 
 	local note = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	note:SetPoint("BOTTOMRIGHT", -16, 18)
-	note:SetText("Saved as character-specific keybindings")
+	note:SetText("Keybindings are never changed")
 end
 
 function ns.ShowWindow()
